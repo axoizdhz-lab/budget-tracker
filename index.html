@@ -66,6 +66,11 @@
                 <p class="text-xs sm:text-sm text-slate-500">Pantau saldo rekening, alokasi budget, dan arus kas bulanan</p>
             </div>
             <div class="flex items-center gap-2.5">
+                <!-- Tombol Sinkron Laptop & HP -->
+                <button onclick="openSyncModal()" class="text-xs font-semibold text-brand-700 bg-white border border-cream-200 hover:bg-brand-50 px-3 py-2 rounded-full transition flex items-center gap-1.5 shadow-sm" title="Atur Kode Sinkron Laptop & HP">
+                    <i data-lucide="cloud" class="w-3.5 h-3.5"></i>
+                    <span id="sync-status-label" class="hidden sm:inline">Sinkron</span>
+                </button>
                 <!-- Pemilih Bulan -->
                 <div class="relative flex items-center bg-white border border-cream-200 rounded-full px-3 py-1.5 shadow-sm">
                     <i data-lucide="calendar" class="w-4 h-4 text-brand-700 mr-2 shrink-0"></i>
@@ -293,21 +298,21 @@
         </div>
     </div>
 
-    <!-- Custom Edit Saldo Awal Modal -->
-    <div id="wallet-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-brand-900/40 backdrop-blur-sm p-4">
+    <!-- Custom Sync Code Modal -->
+    <div id="sync-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-brand-900/40 backdrop-blur-sm p-4">
         <div class="bg-cream-50 border border-cream-200 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
             <div>
-                <h3 class="font-serif text-xl font-bold text-brand-900">Atur Saldo Awal</h3>
-                <p class="text-xs text-slate-500">Metode pembayaran: <strong id="edit-wallet-name" class="text-brand-700">BRI</strong></p>
+                <h3 class="font-serif text-xl font-bold text-brand-900">Sinkron Laptop & HP</h3>
+                <p class="text-xs text-slate-500">Gunakan <strong>Kode Sinkron</strong> yang sama di laptop dan HP agar data otomatis terhubung secara real-time.</p>
             </div>
             <div>
-                <label class="block text-xs font-semibold text-slate-600 mb-1.5">Nominal Saldo Awal (Rp)</label>
-                <input type="number" id="edit-wallet-initial" min="0" placeholder="0"
+                <label class="block text-xs font-semibold text-slate-600 mb-1.5">Kode Sinkron</label>
+                <input type="text" id="sync-code-input" placeholder="contoh: utama"
                     class="w-full px-4 py-2.5 rounded-xl border border-cream-200 bg-white focus:outline-none focus:ring-2 focus:ring-brand-600/30 focus:border-brand-600 text-sm font-semibold text-brand-900">
             </div>
             <div class="flex justify-end gap-2 pt-1">
-                <button onclick="closeWalletModal()" class="px-4 py-2 rounded-full text-sm font-semibold text-slate-600 hover:bg-cream-200/60 transition">Batal</button>
-                <button onclick="saveWalletInitial()" class="px-5 py-2 rounded-full text-sm font-semibold bg-brand-700 hover:bg-brand-800 text-white transition">Simpan Saldo</button>
+                <button onclick="closeSyncModal()" class="px-4 py-2 rounded-full text-sm font-semibold text-slate-600 hover:bg-cream-200/60 transition">Tutup</button>
+                <button onclick="applySyncCode()" class="px-5 py-2 rounded-full text-sm font-semibold bg-brand-700 hover:bg-brand-800 text-white transition">Hubungkan</button>
             </div>
         </div>
     </div>
@@ -345,6 +350,128 @@
             </div>
         </div>
     </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let unsubscribeState = null;
+
+        function getSyncCode() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const fromUrl = urlParams.get('sync');
+            if (fromUrl) {
+                const clean = fromUrl.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+                if (clean) return clean;
+            }
+            const saved = localStorage.getItem('budget_tracker_sync_code');
+            return saved ? saved : 'utama';
+        }
+
+        function getSharedDocRef(syncCode) {
+            return doc(db, 'artifacts', appId, 'public', 'data', 'budget_tracker', 'budget_sync_' + syncCode);
+        }
+
+        async function subscribeToSyncCode(syncCode) {
+            if (!db || !currentUser) return;
+            const statusEl = document.getElementById('sync-status-label');
+            if (statusEl) statusEl.textContent = 'Menghubungkan...';
+
+            const stateDocRef = getSharedDocRef(syncCode);
+
+            try {
+                const snap = await getDoc(stateDocRef);
+                if (snap.exists()) {
+                    const cloudData = snap.data();
+                    if (cloudData && cloudData.stateJson) {
+                        window.applyCloudState(JSON.parse(cloudData.stateJson));
+                    }
+                } else {
+                    await setDoc(stateDocRef, {
+                        stateJson: JSON.stringify(window.getAppState()),
+                        updatedAt: Date.now()
+                    });
+                }
+
+                if (unsubscribeState) unsubscribeState();
+                unsubscribeState = onSnapshot(stateDocRef, (docSnap) => {
+                    if (docSnap.exists()) {
+                        const data = docSnap.data();
+                        if (data && data.stateJson) {
+                            window.applyCloudState(JSON.parse(data.stateJson));
+                        }
+                    }
+                    if (statusEl) statusEl.textContent = 'Tersinkron';
+                }, (error) => {
+                    console.error('Gagal sinkronisasi real-time:', error);
+                    if (statusEl) statusEl.textContent = 'Gagal';
+                });
+            } catch (err) {
+                console.error('Gagal memuat data sinkron:', err);
+                if (statusEl) statusEl.textContent = 'Offline';
+            }
+        }
+
+        async function initCloudSync() {
+            if (!firebaseConfig) {
+                console.warn('Cloud config tidak ditemukan, menggunakan penyimpanan lokal.');
+                return;
+            }
+            try {
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                    currentUser = cred.user;
+                } else {
+                    const cred = await signInAnonymously(auth);
+                    currentUser = cred.user;
+                }
+
+                if (!currentUser) return;
+                await subscribeToSyncCode(getSyncCode());
+            } catch (err) {
+                console.error('Inisialisasi cloud sync gagal:', err);
+            }
+        }
+
+        window.saveToCloud = async function (stateObj) {
+            if (!db || !currentUser) return;
+            try {
+                const stateDocRef = getSharedDocRef(getSyncCode());
+                await setDoc(stateDocRef, {
+                    stateJson: JSON.stringify(stateObj),
+                    updatedAt: Date.now()
+                });
+            } catch (err) {
+                console.error('Gagal menyimpan ke cloud:', err);
+            }
+        };
+
+        window.changeSyncCode = async function (newCode) {
+            const clean = newCode.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+            if (!clean) return;
+            localStorage.setItem('budget_tracker_sync_code', clean);
+            await subscribeToSyncCode(clean);
+            if (typeof showToast === 'function') {
+                showToast(`Terhubung ke kode sinkron: ${clean}`);
+            }
+        };
+
+        window.getCurrentSyncCode = getSyncCode;
+
+        window.addEventListener('DOMContentLoaded', () => {
+            initCloudSync();
+        });
+    </script>
 
     <script>
         // ============================================================
@@ -490,7 +617,27 @@
 
         function saveState() {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            if (typeof window.saveToCloud === 'function') {
+                window.saveToCloud(state);
+            }
         }
+
+        window.getAppState = function () {
+            return state;
+        };
+
+        window.applyCloudState = function (cloudState) {
+            if (!cloudState || typeof cloudState !== 'object') return;
+            state = cloudState;
+            // Pastikan wallet baru tetap ada jika data lama di cloud belum punya
+            DEFAULT_WALLETS.forEach(dw => {
+                if (!state.wallets.some(w => w.id === dw.id)) {
+                    state.wallets.push({ ...dw });
+                }
+            });
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            renderAll();
+        };
 
         // Format currency to IDR
         function formatRp(num) {
@@ -946,9 +1093,34 @@
         function confirmResetData() {
             localStorage.removeItem(STORAGE_KEY);
             state = loadState();
+            saveState();
             closeResetModal();
             renderAll();
             showToast('Data dikembalikan ke contoh awal.');
+        }
+
+        function openSyncModal() {
+            const input = document.getElementById('sync-code-input');
+            if (input && typeof window.getCurrentSyncCode === 'function') {
+                input.value = window.getCurrentSyncCode();
+            }
+            const modal = document.getElementById('sync-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeSyncModal() {
+            const modal = document.getElementById('sync-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function applySyncCode() {
+            const input = document.getElementById('sync-code-input');
+            if (input && typeof window.changeSyncCode === 'function') {
+                window.changeSyncCode(input.value);
+            }
+            closeSyncModal();
         }
 
         function renderMonthSelector() {
