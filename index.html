@@ -317,6 +317,25 @@
         </div>
     </div>
 
+    <!-- Custom Edit Saldo Awal Modal -->
+    <div id="wallet-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-brand-900/40 backdrop-blur-sm p-4">
+        <div class="bg-cream-50 border border-cream-200 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+            <div>
+                <h3 class="font-serif text-xl font-bold text-brand-900">Edit Saldo Awal</h3>
+                <p class="text-xs text-slate-500">Metode: <strong id="edit-wallet-name" class="text-brand-700">BRI</strong></p>
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1.5">Saldo Awal (Rp)</label>
+                <input type="number" id="edit-wallet-initial" min="0" placeholder="0"
+                    class="w-full px-4 py-2.5 rounded-xl border border-cream-200 bg-white focus:outline-none focus:ring-2 focus:ring-brand-600/30 focus:border-brand-600 text-sm font-bold text-brand-900">
+            </div>
+            <div class="flex justify-end gap-2 pt-1">
+                <button onclick="closeWalletModal()" class="px-4 py-2 rounded-full text-sm font-semibold text-slate-600 hover:bg-cream-200/60 transition">Batal</button>
+                <button onclick="saveWalletInitial()" class="px-5 py-2 rounded-full text-sm font-semibold bg-brand-700 hover:bg-brand-800 text-white transition">Simpan Saldo</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Custom Edit Alokasi Budget Modal -->
     <div id="budget-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-brand-900/40 backdrop-blur-sm p-4">
         <div class="bg-cream-50 border border-cream-200 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
