@@ -444,6 +444,13 @@
                             parsed.wallets.push({ ...dw });
                         }
                     });
+                    // Migrasi saldo awal agar tersimpan per bulan
+                    if (!parsed.monthlyInitials) {
+                        parsed.monthlyInitials = { '2026-12': {} };
+                        parsed.wallets.forEach(w => {
+                            parsed.monthlyInitials['2026-12'][w.id] = w.initial || 0;
+                        });
+                    }
                     // Perbarui nama kategori lama pada riwayat transaksi jika ada
                     if (Array.isArray(parsed.transactions)) {
                         parsed.transactions.forEach(tx => {
@@ -456,11 +463,29 @@
             } catch (e) {
                 console.warn('Gagal membaca localStorage:', e);
             }
+            const defaultInitials = {};
+            DEFAULT_WALLETS.forEach(w => {
+                defaultInitials[w.id] = w.initial;
+            });
             return {
                 wallets: JSON.parse(JSON.stringify(DEFAULT_WALLETS)),
                 budgets: JSON.parse(JSON.stringify(DEFAULT_BUDGETS)),
-                transactions: JSON.parse(JSON.stringify(DEFAULT_TRANSACTIONS))
+                transactions: JSON.parse(JSON.stringify(DEFAULT_TRANSACTIONS)),
+                monthlyInitials: {
+                    '2026-12': defaultInitials
+                }
             };
+        }
+
+        function getWalletInitial(walletId) {
+            if (!state.monthlyInitials || !state.monthlyInitials[activeMonth]) return 0;
+            return state.monthlyInitials[activeMonth][walletId] || 0;
+        }
+
+        function setWalletInitial(walletId, amount) {
+            if (!state.monthlyInitials) state.monthlyInitials = {};
+            if (!state.monthlyInitials[activeMonth]) state.monthlyInitials[activeMonth] = {};
+            state.monthlyInitials[activeMonth][walletId] = amount;
         }
 
         function saveState() {
@@ -516,8 +541,9 @@
 
             const walletStats = {};
             state.wallets.forEach(w => {
-                walletStats[w.id] = { ...w, income: 0, expense: 0, ending: w.initial };
-                totalInitial += w.initial;
+                const initVal = getWalletInitial(w.id);
+                walletStats[w.id] = { ...w, initial: initVal, income: 0, expense: 0, ending: initVal };
+                totalInitial += initVal;
             });
 
             const monthTxs = getMonthTransactions();
@@ -760,8 +786,8 @@
             const w = state.wallets.find(item => item.id === walletId);
             if (!w) return;
             editingWalletId = walletId;
-            document.getElementById('edit-wallet-name').textContent = w.name;
-            document.getElementById('edit-wallet-initial').value = w.initial;
+            document.getElementById('edit-wallet-name').textContent = `${w.name} (${getActiveMonthLabel()})`;
+            document.getElementById('edit-wallet-initial').value = getWalletInitial(walletId);
             const modal = document.getElementById('wallet-modal');
             modal.classList.remove('hidden');
             modal.classList.add('flex');
@@ -780,10 +806,10 @@
             const newInitial = isNaN(val) || val < 0 ? 0 : val;
             const w = state.wallets.find(item => item.id === editingWalletId);
             if (w) {
-                w.initial = newInitial;
+                setWalletInitial(w.id, newInitial);
                 saveState();
                 renderAll();
-                showToast(`Saldo awal ${w.name} diperbarui menjadi ${formatRp(newInitial)}`);
+                showToast(`Saldo awal ${w.name} bulan ${getActiveMonthLabel()} diperbarui menjadi ${formatRp(newInitial)}`);
             }
             closeWalletModal();
         }
