@@ -372,11 +372,18 @@
 
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
-        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const firebaseConfig = {
+            apiKey: "AIzaSyAKLRtP_br-6i9xsmuH_eLR2nE2nLo0rnY",
+            authDomain: "budget-tracker-2027.firebaseapp.com",
+            projectId: "budget-tracker-2027",
+            storageBucket: "budget-tracker-2027.firebasestorage.app",
+            messagingSenderId: "401212640940",
+            appId: "1:401212640940:web:2ea4b54e04c9cb13b81909"
+        };
+
         let db = null;
         let auth = null;
         let currentUser = null;
@@ -394,7 +401,8 @@
         }
 
         function getSharedDocRef(syncCode) {
-            return doc(db, 'artifacts', appId, 'public', 'data', 'budget_tracker', 'budget_sync_' + syncCode);
+            const clean = (syncCode || 'utama').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'utama';
+            return doc(db, 'budget_tracker', 'sync_' + clean);
         }
 
         async function subscribeToSyncCode(syncCode) {
@@ -411,7 +419,7 @@
                     if (cloudData && cloudData.stateJson) {
                         window.applyCloudState(JSON.parse(cloudData.stateJson));
                     }
-                } else {
+                } else if (typeof window.getAppState === 'function') {
                     await setDoc(stateDocRef, {
                         stateJson: JSON.stringify(window.getAppState()),
                         updatedAt: Date.now()
@@ -438,27 +446,20 @@
         }
 
         async function initCloudSync() {
-            if (!firebaseConfig) {
-                console.warn('Cloud config tidak ditemukan, menggunakan penyimpanan lokal.');
-                return;
-            }
+            const statusEl = document.getElementById('sync-status-label');
             try {
                 const app = initializeApp(firebaseConfig);
                 db = getFirestore(app);
                 auth = getAuth(app);
 
-                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                    const cred = await signInWithCustomToken(auth, __initial_auth_token);
-                    currentUser = cred.user;
-                } else {
-                    const cred = await signInAnonymously(auth);
-                    currentUser = cred.user;
-                }
-
+                const cred = await signInAnonymously(auth);
+                currentUser = cred.user;
                 if (!currentUser) return;
+
                 await subscribeToSyncCode(getSyncCode());
             } catch (err) {
                 console.error('Inisialisasi cloud sync gagal:', err);
+                if (statusEl) statusEl.textContent = 'Offline';
             }
         }
 
@@ -584,20 +585,17 @@
                 const raw = localStorage.getItem(STORAGE_KEY);
                 if (raw) {
                     const parsed = JSON.parse(raw);
-                    // Pastikan wallet baru (Livin & Seabank) otomatis ditambahkan jika belum ada
                     DEFAULT_WALLETS.forEach(dw => {
                         if (!parsed.wallets.some(w => w.id === dw.id)) {
                             parsed.wallets.push({ ...dw });
                         }
                     });
-                    // Migrasi saldo awal agar tersimpan per bulan
                     if (!parsed.monthlyInitials) {
                         parsed.monthlyInitials = { '2026-12': {} };
                         parsed.wallets.forEach(w => {
                             parsed.monthlyInitials['2026-12'][w.id] = w.initial || 0;
                         });
                     }
-                    // Perbarui nama kategori lama pada riwayat transaksi jika ada
                     if (Array.isArray(parsed.transactions)) {
                         parsed.transactions.forEach(tx => {
                             if (tx.category === 'Gaji / Uang Saku') tx.category = 'Uang saku';
@@ -648,7 +646,6 @@
         window.applyCloudState = function (cloudState) {
             if (!cloudState || typeof cloudState !== 'object') return;
             state = cloudState;
-            // Pastikan wallet baru tetap ada jika data lama di cloud belum punya
             DEFAULT_WALLETS.forEach(dw => {
                 if (!state.wallets.some(w => w.id === dw.id)) {
                     state.wallets.push({ ...dw });
@@ -658,7 +655,6 @@
             renderAll();
         };
 
-        // Format currency to IDR
         function formatRp(num) {
             const prefix = num < 0 ? '-Rp' : 'Rp';
             return prefix + Math.abs(Math.round(num)).toLocaleString('id-ID');
@@ -673,7 +669,6 @@
             }, 2600);
         }
 
-        // ============================================================
         const WALLET_STYLES = {
             'BRI': 'bg-blue-900/10 border-blue-900/30 text-blue-950',
             'Livin': 'bg-amber-50 border-amber-300 text-amber-950',
@@ -769,7 +764,6 @@
         }
 
         function renderBudgetSection() {
-            // Calculate spent per budget category for the active month
             const spentMap = {};
             const countMap = {};
             let totalTarget = 0;
@@ -793,7 +787,6 @@
             document.getElementById('total-budget-target').textContent = formatRp(totalTarget);
             document.getElementById('total-budget-used').textContent = formatRp(totalUsed);
 
-            // Render filter pills
             const pillsEl = document.getElementById('budget-filter-pills');
             const filterNames = ['Semua', ...state.budgets.map(b => b.id)];
             pillsEl.innerHTML = filterNames.map(name => {
@@ -807,7 +800,6 @@
                 `;
             }).join('');
 
-            // Render budget cards with percentage
             const listEl = document.getElementById('budget-cards-list');
             const visibleBudgets = activeBudgetFilter === 'Semua'
                 ? state.budgets
@@ -937,12 +929,8 @@
             }).join('');
         }
 
-        // ============================================================
-        // INTERACTIONS
-        // ============================================================
         function changeMonth(monthVal) {
             activeMonth = monthVal;
-            // Sync date input default to selected month
             document.getElementById('tx-date').value = `${monthVal}-01`;
             renderAll();
             showToast(`Menampilkan bulan ${getActiveMonthLabel()}`);
@@ -1083,7 +1071,6 @@
             saveState();
             renderAll();
 
-            // Reset input fields except date & wallet for faster entry
             document.getElementById('tx-desc').value = '';
             document.getElementById('tx-amount').value = '';
 
@@ -1165,7 +1152,6 @@
             if (typeof lucide !== 'undefined') lucide.createIcons();
         }
 
-        // Init on load
         window.addEventListener('DOMContentLoaded', () => {
             document.getElementById('tx-date').value = `${activeMonth}-06`;
             renderAll();
